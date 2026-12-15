@@ -104,7 +104,7 @@ function EditorIllustration() {
         <p className="leading-relaxed text-muted">
           <span className="bg-[#059669]/20">Responsables: equipo de producto</span>
           <span className="relative mx-px inline-block h-5 border-l-2 border-[#059669] align-middle">
-            <span className="absolute -top-5 left-[-2px] rounded rounded-bl-none bg-[#059669] px-1.5 py-px font-sans text-[10px] font-semibold whitespace-nowrap text-white">
+            <span className="absolute -top-5 left-[-2px] rounded rounded-bl-none bg-[#059669] px-1.5 py-px font-sans text-[10px] font-semibold whitespace-nowrap text-[#111827]">
               Marcos
             </span>
           </span>{" "}

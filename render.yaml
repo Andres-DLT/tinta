@@ -17,6 +17,6 @@ services:
         sync: false
       - key: SUPABASE_SECRET_KEY
         sync: false
-      # URL pública de la web, p. ej. https://tinta.vercel.app
+      # URL pública de la web (p. ej. https://tinta-docs.vercel.app). Vacía = acepta cualquier origen.
       - key: COLLAB_ALLOWED_ORIGINS
         sync: false

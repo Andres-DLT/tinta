@@ -106,11 +106,13 @@ Para verlo en acción, crea dos cuentas, abre un documento con la primera, invit
 | `npm run dev` | web + servidor WS en modo desarrollo |
 | `npm run build` / `npm start` | build y arranque de producción de la web |
 | `npm run start:collab` | servidor de colaboración en producción |
-| `npm test` | tests de integración del servidor WS (no necesitan Supabase) |
+| `npm test` | tests del servidor WS, de las políticas RLS y de contraste (no necesitan Supabase) |
 | `npm run lint` | ESLint |
 | `npm run typecheck` | genera los tipos de rutas y ejecuta `tsc` |
 
 Los tests (`tests/collab-server.test.ts`) conectan clientes Yjs reales al servidor y comprueban: sincronización, convergencia de ediciones concurrentes, que los lectores no pueden escribir, que la presencia no se puede suplantar, los códigos de cierre 4401/4403/4404, la revalidación de permisos (4409/4403), la persistencia y recarga, y el cierre al borrar un documento.
+
+`tests/rls.test.ts` aplica las migraciones en un PostgreSQL embebido (PGlite) y comprueba las políticas RLS y los permisos: quién ve cada documento y perfil, que nadie fuera del servidor lea el estado binario, que solo el propietario cambie el acceso o invite, que nadie pueda volverse propietario y que un anónimo no toque nada. `tests/color.test.ts` comprueba que la etiqueta de cada cursor tenga contraste AA.
 
 ## Despliegue
 
@@ -153,7 +155,7 @@ src/
   lib/collab/protocol.ts    constantes compartidas cliente/servidor (códigos de cierre…)
   lib/supabase/             clientes de Supabase y tipos de la BD
 supabase/migrations/        esquema, RLS y funciones
-tests/                      tests de integración del servidor WS
+tests/                      tests del servidor WS, de RLS y de contraste
 ```
 
 ## Limitaciones y siguientes pasos
@@ -163,3 +165,7 @@ tests/                      tests de integración del servidor WS
 - **Invitaciones solo a cuentas existentes.** Una mejora natural es enviar un email de invitación.
 - El token viaja en la query string del WebSocket (es lo que soporta `y-websocket`). Caduca en 1 h y se renueva solo, pero conviene no registrar URLs completas en los logs del proxy.
 - Ideas: comentarios en línea, exportar a Markdown/PDF, caché offline con `y-indexeddb` y modo oscuro manual.
+
+## Licencia
+
+MIT © 2026 Andres De La Torre F. Consulta [LICENSE](LICENSE).

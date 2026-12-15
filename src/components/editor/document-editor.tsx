@@ -10,6 +10,7 @@ import CollaborationCaret from "@tiptap/extension-collaboration-caret";
 import { Selection } from "@tiptap/pm/state";
 import { ArrowLeft, Eye, RefreshCw } from "lucide-react";
 import { Button, buttonStyles, cn } from "@/components/ui";
+import { labelColors } from "@/lib/color";
 import {
   CONTENT_FIELD,
   TITLE_FIELD,
@@ -80,7 +81,25 @@ function Workspace({
         TaskList,
         TaskItem.configure({ nested: true }),
         Collaboration.configure({ document: doc, field: CONTENT_FIELD }),
-        CollaborationCaret.configure({ provider, user: { name: user.name, color: user.color } }),
+        CollaborationCaret.configure({
+          provider,
+          user: { name: user.name, color: user.color },
+          // Igual que el render por defecto, pero la etiqueta siempre tiene contraste AA.
+          render: (caretUser: { name?: string; color?: string }) => {
+            const color = /^#[0-9a-f]{6}$/i.test(caretUser.color ?? "") ? caretUser.color! : "#2563eb";
+            const caret = document.createElement("span");
+            caret.classList.add("collaboration-carets__caret");
+            caret.style.borderColor = color;
+            const label = document.createElement("div");
+            label.classList.add("collaboration-carets__label");
+            const colors = labelColors(color);
+            label.style.backgroundColor = colors.background;
+            label.style.color = colors.text;
+            label.textContent = caretUser.name ?? "";
+            caret.append(label);
+            return caret;
+          },
+        }),
       ],
       editorProps: {
         attributes: {

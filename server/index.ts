@@ -30,6 +30,12 @@ const allowedOrigins = (process.env.COLLAB_ALLOWED_ORIGINS ?? "")
   .map((origin) => origin.trim())
   .filter(Boolean);
 
+if (allowedOrigins.length === 0 && process.env.NODE_ENV === "production") {
+  consoleLogger.warn(
+    "COLLAB_ALLOWED_ORIGINS está vacía: se aceptan conexiones desde cualquier origen. Defínela con la URL de la web.",
+  );
+}
+
 const supabase = createClient<Database>(supabaseUrl, secretKey, {
   auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
 });
