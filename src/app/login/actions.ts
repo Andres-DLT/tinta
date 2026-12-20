@@ -2,32 +2,11 @@
 
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
-import type { AuthError } from "@supabase/supabase-js";
+import { translateAuthError } from "@/lib/supabase/auth-error";
 import { createClient } from "@/lib/supabase/server";
 import { safeNextPath } from "@/lib/safe-redirect";
 
-export type AuthFormState = { error?: string; message?: string; email?: string } | undefined;
-
-function translateAuthError(error: AuthError): string {
-  switch (error.code) {
-    case "invalid_credentials":
-      return "Email o contraseña incorrectos.";
-    case "email_not_confirmed":
-      return "Confirma tu email antes de iniciar sesión (revisa tu bandeja de entrada).";
-    case "user_already_exists":
-    case "email_exists":
-      return "Ya existe una cuenta con este email.";
-    case "weak_password":
-      return "La contraseña es demasiado débil. Usa al menos 8 caracteres.";
-    case "over_email_send_rate_limit":
-    case "over_request_rate_limit":
-      return "Demasiados intentos. Espera un momento y vuelve a probar.";
-    case "signup_disabled":
-      return "El registro de nuevas cuentas está desactivado.";
-    default:
-      return error.message || "Ha ocurrido un error. Inténtalo de nuevo.";
-  }
-}
+export type AuthFormState = { error?: string; message?: string; email?: string; name?: string } | undefined;
 
 export async function signIn(_prev: AuthFormState, formData: FormData): Promise<AuthFormState> {
   const email = String(formData.get("email") ?? "").trim();
@@ -47,8 +26,8 @@ export async function signUp(_prev: AuthFormState, formData: FormData): Promise<
   const password = String(formData.get("password") ?? "");
   const next = safeNextPath(formData.get("next"));
 
-  if (!name || !email) return { error: "Introduce tu nombre y tu email.", email };
-  if (password.length < 8) return { error: "La contraseña debe tener al menos 8 caracteres.", email };
+  if (!name || !email) return { error: "Introduce tu nombre y tu email.", name, email };
+  if (password.length < 8) return { error: "La contraseña debe tener al menos 8 caracteres.", name, email };
 
   const requestHeaders = await headers();
   const origin =
@@ -63,7 +42,7 @@ export async function signUp(_prev: AuthFormState, formData: FormData): Promise<
       emailRedirectTo: `${origin}/auth/callback?next=${encodeURIComponent(next)}`,
     },
   });
-  if (error) return { error: translateAuthError(error), email };
+  if (error) return { error: translateAuthError(error), name, email };
 
   // Si la confirmación por email está desactivada, ya hay sesión.
   if (data.session) redirect(next);

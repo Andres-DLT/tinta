@@ -70,7 +70,12 @@ export function createCollabServer(options: CollabServerOptions) {
         "access-control-allow-origin": "*",
         "cache-control": "no-store",
       });
-      res.end(JSON.stringify({ status: "ok", rooms: loadedRooms.size, connections: wss.clients.size }));
+      res.end(JSON.stringify({
+        status: "ok",
+        rooms: loadedRooms.size,
+        connections: wss.clients.size,
+        revision: process.env.RENDER_GIT_COMMIT?.slice(0, 8),
+      }));
       return;
     }
     res.writeHead(426, { "content-type": "text/plain; charset=utf-8" });
@@ -85,7 +90,7 @@ export function createCollabServer(options: CollabServerOptions) {
     const loaded = await options.persistence.load(documentId);
     if (!loaded) throw new CollabError(CloseCode.NotFound, "Documento no encontrado");
     logger.info("Documento cargado", { room: documentId });
-    const room = new Room(documentId, loaded, options.persistence, logger, roomOptions);
+    const room = new Room(documentId, loaded, options.persistence, logger, roomOptions, unloadRoom);
     loadedRooms.set(documentId, room);
     return room;
   }
@@ -107,12 +112,13 @@ export function createCollabServer(options: CollabServerOptions) {
     return room;
   }
 
-  async function releaseRoom(room: Room) {
+  function releaseRoom(room: Room) {
     room.refs--;
-    if (room.refs > 0) return;
-    await room.flush();
-    // A partir de aquí todo es síncrono: nadie puede adquirir la sala en medio.
-    if (room.refs > 0 || room.destroyed) return;
+    if (room.refs === 0) void room.flush();
+  }
+
+  // Solo se llama cuando ya no hay clientes ni guardados pendientes.
+  function unloadRoom(room: Room) {
     if (loadedRooms.get(room.id) === room) {
       loadedRooms.delete(room.id);
       rooms.delete(room.id);
@@ -265,7 +271,13 @@ export function createCollabServer(options: CollabServerOptions) {
       }
       wss.clients.forEach((ws) => ws.terminate());
       await new Promise<void>((resolve) => httpServer.close(() => resolve()));
-      for (const room of open) if (!room.destroyed) room.destroy();
+      // Último intento, incluso si falló el guardado previo al cierre.
+      await Promise.allSettled(open.map((room) => room.flush()));
+      for (const room of open) {
+        if (room.destroyed) continue;
+        if (room.hasPendingSave) logger.error("Cierre con cambios sin guardar", { room: room.id });
+        room.destroy();
+      }
       rooms.clear();
       loadedRooms.clear();
     },

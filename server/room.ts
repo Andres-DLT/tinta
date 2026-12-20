@@ -54,6 +54,7 @@ export class Room {
   private firstDirtyAt = 0;
   private saveTimer: NodeJS.Timeout | null = null;
   private saving: Promise<void> | null = null;
+  private saveFailures = 0;
 
   constructor(
     readonly id: string,
@@ -61,6 +62,7 @@ export class Room {
     private readonly persistence: Persistence,
     private readonly logger: Logger,
     private readonly options: RoomOptions,
+    private readonly onIdle: (room: Room) => void,
   ) {
     if (initial.state && initial.state.length > 0) {
       Y.applyUpdate(this.doc, initial.state, LOAD_ORIGIN);
@@ -281,7 +283,9 @@ export class Room {
   // Persistencia
   // ---------------------------------------------------------------------------
 
-  private scheduleSave() {
+  private scheduleSave(retry = false) {
+    // Seguir escribiendo no debe posponer indefinidamente un reintento.
+    if (!retry && this.saveFailures > 0 && this.saveTimer) return;
     const now = Date.now();
     if (!this.dirty) {
       this.dirty = true;
@@ -289,15 +293,27 @@ export class Room {
     }
     if (this.saveTimer) clearTimeout(this.saveTimer);
     const waited = now - this.firstDirtyAt;
-    const delay = Math.max(0, Math.min(this.options.saveDebounceMs, this.options.saveMaxWaitMs - waited));
+    const delay = retry
+      ? Math.min(60_000, Math.max(100, this.options.saveDebounceMs) * 2 ** (this.saveFailures - 1))
+      : Math.max(0, Math.min(this.options.saveDebounceMs, this.options.saveMaxWaitMs - waited));
     this.saveTimer = setTimeout(() => void this.flush(), delay);
+  }
+
+  get hasPendingSave() {
+    return this.dirty || this.saving !== null;
   }
 
   /** Guarda el estado actual si hay cambios pendientes. */
   async flush(): Promise<void> {
     while (this.saving) await this.saving;
-    if (!this.dirty || this.destroyed) return;
+    if (this.destroyed) return;
+    if (this.dirty) await this.saveSnapshot();
+    // El último cliente pudo salir durante un fallo de red. Conservamos el
+    // documento hasta que un reintento termine o se confirme su eliminación.
+    if (this.refs === 0 && !this.hasPendingSave && !this.destroyed) this.onIdle(this);
+  }
 
+  private async saveSnapshot(): Promise<void> {
     if (this.saveTimer) clearTimeout(this.saveTimer);
     this.saveTimer = null;
     this.dirty = false;
@@ -311,6 +327,7 @@ export class Room {
     this.saving = this.persistence
       .save(this.id, snapshot)
       .then((exists) => {
+        this.saveFailures = 0;
         if (!exists) {
           this.logger.info("El documento ya no existe; cerrando conexiones", { room: this.id });
           this.closeAll(CloseCode.NotFound, "Documento eliminado");
@@ -321,7 +338,10 @@ export class Room {
           room: this.id,
           error: err instanceof Error ? err.message : String(err),
         });
-        if (!this.destroyed) this.scheduleSave();
+        if (!this.destroyed) {
+          this.saveFailures++;
+          this.scheduleSave(true);
+        }
       })
       .finally(() => {
         this.saving = null;

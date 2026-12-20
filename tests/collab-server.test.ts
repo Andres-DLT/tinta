@@ -269,4 +269,56 @@ describe("servidor de colaboración", () => {
     const event = await closed;
     assert.equal(event.code, CloseCode.NotFound);
   });
+
+  for (const deleted of [false, true]) {
+    const outcome = deleted ? "libera la sala si el documento se borró" : "persiste el cambio y libera la sala";
+    test(`si falla el guardado al salir el último cliente, reintenta y ${outcome}`, async () => {
+      let attempts = 0;
+      let saved: Uint8Array | null = null;
+      const instance = createCollabServer({
+        logger: silentLogger,
+        room: { saveDebounceMs: 200, saveMaxWaitMs: 500 },
+        authorize: async () => ({ user: users.alice, role: "owner" }),
+        persistence: {
+          async load() { return { state: null }; },
+          async save(_, snapshot) {
+            attempts++;
+            if (attempts === 1) throw new Error("Fallo temporal");
+            if (deleted) return false;
+            saved = snapshot.state;
+            return true;
+          },
+        },
+      });
+      const port = await instance.listen(0, "127.0.0.1");
+      const doc = new Y.Doc();
+      const client = new WebsocketProvider(`ws://127.0.0.1:${port}`, DOC, doc, {
+        WebSocketPolyfill: WebSocket as unknown as typeof globalThis.WebSocket,
+        disableBc: true,
+      });
+      try {
+        await waitFor(() => client.synced, "sync inicial");
+        const room = instance.getRoom(DOC)!;
+        doc.getText(TITLE_FIELD).insert(0, "Cambio final");
+        await waitFor(() => getTitle(room.doc) === "Cambio final", "última edición en el servidor");
+        disconnect(client);
+        await waitFor(() => room.destroyed, "sala liberada tras reintentar");
+        assert.equal(instance.roomCount, 0);
+        assert.equal(attempts, 2);
+        if (deleted) {
+          assert.equal(saved, null);
+        } else {
+          assert.ok(saved);
+          const restored = new Y.Doc();
+          Y.applyUpdate(restored, saved);
+          assert.equal(getTitle(restored), "Cambio final");
+          restored.destroy();
+        }
+      } finally {
+        disconnect(client);
+        doc.destroy();
+        await instance.close();
+      }
+    });
+  }
 });

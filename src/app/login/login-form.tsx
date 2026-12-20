@@ -50,7 +50,7 @@ export function LoginForm() {
         {isSignUp && (
           <label className="block space-y-1.5">
             <span className="text-sm font-medium">Nombre</span>
-            <input name="name" required maxLength={80} autoComplete="name" placeholder="Ada Lovelace" className={inputClass} />
+            <input name="name" required maxLength={80} autoComplete="name" defaultValue={state?.name} placeholder="Ada Lovelace" className={inputClass} />
           </label>
         )}
 
