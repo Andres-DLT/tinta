@@ -1,10 +1,8 @@
 # Tinta — notas colaborativas en tiempo real
 
-Un Google Docs ligero: varias personas editan el mismo documento a la vez, ven los cursores de las demás y todo se guarda solo.
+¿Qué ocurre si dos personas editan el mismo párrafo mientras una tercera solo puede leerlo? Tinta es un editor de texto enriquecido que reúne tres problemas distintos en un solo documento. **Yjs** combina las ediciones, el **servidor WebSocket** decide quién puede escribir y **PostgreSQL** conserva el último estado guardado.
 
-**Stack:** Next.js 16 (App Router, Cache Components) · WebSockets (`ws` + protocolo Yjs) · Supabase (Auth, Postgres con RLS y Realtime) · TipTap 3 · Tailwind CSS 4.
-
-**Demo:** <https://tinta-docs.vercel.app>. Crea una cuenta, abre un documento y compártelo con otra cuenta (o ábrelo en una ventana de incógnito) para verlo en tiempo real.
+[Abrir Tinta](https://tinta-docs.vercel.app) · [Arquitectura](#arquitectura) · [Puesta en marcha](#puesta-en-marcha) · [Pruebas](tests/)
 
 > La demo usa planes gratuitos. Si nadie la ha usado en los últimos 15 minutos, el servidor de tiempo real tarda alrededor de un minuto en despertar y verás «Conectando…».
 
@@ -13,6 +11,13 @@ Un Google Docs ligero: varias personas editan el mismo documento a la vez, ven l
 | Vista de un lector (solo lectura, con el cursor de otra persona) | Compartir |
 |---|---|
 | ![Lector](docs/screenshots/lector.png) | ![Compartir](docs/screenshots/compartir.png) |
+
+## Dos sesiones y un documento
+
+1. Crea un documento en una ventana. En una sesión privada, inicia sesión con otra cuenta de prueba. Invítala como **lector** desde la primera ventana.
+2. Escribe un título. Comprueba que la segunda ventana recibe el cambio y que el lector no puede modificar el texto.
+3. Cambia el rol a **editor** y vuelve a abrir el documento si se cierra la conexión. Escribe en ambos extremos de una frase desde las dos sesiones.
+4. Cuando ambas vistas coincidan, cierra las ventanas y vuelve a abrir el documento. Deben conservarse los dos aportes. Los cursores pertenecen a la sesión y desaparecen al desconectarse.
 
 ## Funcionalidades
 
@@ -23,7 +28,7 @@ Un Google Docs ligero: varias personas editan el mismo documento a la vez, ven l
 - **Permisos:** propietario, editor y lector. Se puede invitar por email o compartir un enlace de lectura o de edición.
 - **Guardado automático** en Supabase, con debounce. Si se corta la conexión puedes seguir escribiendo y los cambios se envían al reconectar.
 - **Panel de documentos** con búsqueda, filtros (míos / compartidos) y refresco en vivo mediante Supabase Realtime.
-- **Revalidación de permisos en caliente:** si el propietario quita el acceso o cambia el rol de alguien que está conectado, su conexión se cierra en menos de 30 s.
+- **Revalidación de permisos en caliente:** si el propietario quita el acceso o cambia el rol de alguien que está conectado, el servidor detecta la diferencia al volver a comprobar el acceso y cierra la conexión. Por defecto ejecuta la comprobación cada 30 segundos.
 
 ## Arquitectura
 
@@ -45,7 +50,20 @@ flowchart LR
    - valida el JWT de Supabase y comprueba la pertenencia al documento. Si no hay acceso, cierra con un código propio: `4401` token, `4403` acceso, `4404` no existe, `4409` permisos cambiados;
    - mantiene en memoria un `Y.Doc` por documento abierto (una *room*), reenvía cada actualización al resto de clientes y la presencia (cursores);
    - impone la identidad real en la presencia (nadie puede hacerse pasar por otro en los cursores) e ignora las escrituras de los lectores;
-   - guarda el estado binario de Yjs, el título y una vista previa en Postgres (1,5 s tras el último cambio, como máximo cada 10 s) y libera la memoria cuando sale el último cliente.
+   - programa el guardado del estado binario, el título y una vista previa en Postgres tras 1,5 segundos de inactividad o al llegar a 10 segundos de edición continua.
+
+### Qué pasa si falla el guardado
+
+Los clientes pueden ver la misma frase antes de que llegue a disco. Si Postgres falla, la sala conserva los cambios en memoria y reintenta con espera exponencial hasta un máximo de 60 segundos entre intentos. Aunque salga el último cliente, la sala pendiente se conserva hasta guardar o detectar que el documento se eliminó. **Si el proceso termina durante la interrupción, los cambios pendientes pueden perderse.**
+
+| Responsabilidad | Implementación | Evidencia |
+| --- | --- | --- |
+| Conectar el editor y compartir presencia | [Next.js 16, TipTap 3 y Yjs](src/components/editor/use-collaboration.ts) | [Sincronización y permisos](tests/collab-server.test.ts) |
+| Autorizar conexiones y conservar el estado de cada sala | [Node y ws](server/collab-server.ts) · [Ciclo de guardado](server/room.ts) | [Desconexión, fallos y reintentos](tests/collab-server.test.ts) |
+| Aislar datos por usuario | [Supabase](server/supabase-backend.ts) · [Migraciones de Postgres](supabase/migrations/) | [Políticas RLS en PGlite](tests/rls.test.ts) |
+| Explicar un fallo de acceso sin exponer detalles internos | [Mensajes de autenticación](src/lib/supabase/auth-error.ts) | [Credenciales y errores de red](tests/auth-error.test.ts) |
+
+La interfaz usa Tailwind CSS 4. Supabase Realtime actualiza el panel de documentos mientras el protocolo de Yjs transporta las ediciones del texto.
 
 ### Modelo de datos (`supabase/migrations/`)
 
@@ -88,10 +106,7 @@ Rellena los valores con los de **Project Settings → API Keys**: la clave publi
 ### 4. Arrancar
 
 ```bash
-npm install
-```
-
-```bash
+npm ci
 npm run dev
 ```
 
@@ -132,8 +147,8 @@ Para desplegar tu propia copia:
 - **Servidor de colaboración:** necesita un proceso Node de larga duración con WebSockets (Railway, Render, Fly.io, un VPS…). Las funciones serverless de Vercel no sirven para esto.
   - Comando de arranque: `npm run start:collab`, que respeta la variable `PORT`.
   - Variables: `SUPABASE_URL` (o `NEXT_PUBLIC_SUPABASE_URL`), `SUPABASE_SECRET_KEY` y `COLLAB_ALLOWED_ORIGINS=https://tudominio.com`.
-  - Health check: `GET /health`.
-  - Ante `SIGTERM` guarda todos los documentos antes de salir; los clientes reconectan solos.
+  - Comprueba `GET /health`. En Render, el campo `revision` identifica los primeros ocho caracteres del commit desplegado.
+  - Ante `SIGTERM` intenta guardar los documentos antes de salir. Los clientes vuelven a conectarse automáticamente.
 
 ## Estructura
 
