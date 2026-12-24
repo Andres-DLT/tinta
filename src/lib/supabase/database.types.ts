@@ -38,6 +38,8 @@ export type Database = {
           title: string;
           content_preview: string;
           link_access: Database["public"]["Enums"]["link_access"];
+          kind: Database["public"]["Enums"]["document_kind"];
+          template_id: string | null;
           created_at: string;
           updated_at: string;
         };
@@ -47,6 +49,8 @@ export type Database = {
           title?: string;
           content_preview?: string;
           link_access?: Database["public"]["Enums"]["link_access"];
+          kind?: Database["public"]["Enums"]["document_kind"];
+          template_id?: string | null;
           created_at?: string;
           updated_at?: string;
         };
@@ -96,6 +100,41 @@ export type Database = {
           },
         ];
       };
+      document_invites: {
+        Row: {
+          document_id: string;
+          email: string;
+          role: Database["public"]["Enums"]["document_role"];
+          invited_by: string;
+          created_at: string;
+        };
+        Insert: {
+          document_id: string;
+          email: string;
+          role: Database["public"]["Enums"]["document_role"];
+          invited_by: string;
+          created_at?: string;
+        };
+        Update: {
+          role?: Database["public"]["Enums"]["document_role"];
+        };
+        Relationships: [
+          {
+            foreignKeyName: "document_invites_document_id_fkey";
+            columns: ["document_id"];
+            isOneToOne: false;
+            referencedRelation: "documents";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "document_invites_invited_by_fkey";
+            columns: ["invited_by"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       document_states: {
         Row: {
           document_id: string;
@@ -126,7 +165,11 @@ export type Database = {
     Views: { [_ in never]: never };
     Functions: {
       create_document: {
-        Args: { p_title?: string };
+        Args: {
+          p_title?: string;
+          p_kind?: Database["public"]["Enums"]["document_kind"];
+          p_template_id?: string | null;
+        };
         Returns: string;
       };
       open_document: {
@@ -137,9 +180,19 @@ export type Database = {
           owner_id: string;
           link_access: Database["public"]["Enums"]["link_access"];
           role: Database["public"]["Enums"]["document_role"];
+          kind: Database["public"]["Enums"]["document_kind"];
+          template_id: string | null;
         }[];
       };
       add_document_member: {
+        Args: {
+          p_document_id: string;
+          p_email: string;
+          p_role: Database["public"]["Enums"]["document_role"];
+        };
+        Returns: string;
+      };
+      invite_document_member: {
         Args: {
           p_document_id: string;
           p_email: string;
@@ -168,6 +221,7 @@ export type Database = {
     Enums: {
       document_role: "owner" | "editor" | "viewer";
       link_access: "none" | "view" | "edit";
+      document_kind: "document" | "board";
     };
     CompositeTypes: { [_ in never]: never };
   };

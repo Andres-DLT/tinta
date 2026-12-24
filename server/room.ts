@@ -4,7 +4,13 @@ import * as syncProtocol from "y-protocols/sync";
 import * as awarenessProtocol from "y-protocols/awareness";
 import * as encoding from "lib0/encoding";
 import * as decoding from "lib0/decoding";
-import { CloseCode, MessageType, canEdit } from "../src/lib/collab/protocol";
+import {
+  CloseCode,
+  MessageType,
+  canEdit,
+  type DocumentKind,
+} from "../src/lib/collab/protocol";
+import { seedInitialDoc } from "../src/lib/collab/templates";
 import { getPreview, getTitle } from "./doc-text";
 import type { AuthContext, LoadedDocument, Logger, Persistence } from "./types";
 
@@ -19,6 +25,10 @@ export interface RoomOptions {
   saveDebounceMs: number;
   /** Tiempo máximo que un cambio puede quedar sin guardar con edición continua. */
   saveMaxWaitMs: number;
+  /** Tamaño máximo estimado del documento CRDT en memoria (bytes). */
+  maxDocBytes?: number;
+  /** Límite de mensajes por segundo por conexión para evitar inundaciones. */
+  maxMessagesPerSecond?: number;
 }
 
 interface Connection {
@@ -26,6 +36,8 @@ interface Connection {
   auth: AuthContext;
   /** clientIDs de awareness que pertenecen a esta conexión. */
   clientIds: Set<number>;
+  windowStart: number;
+  windowCount: number;
 }
 
 type AwarenessChange = { added: number[]; updated: number[]; removed: number[] };
@@ -38,12 +50,13 @@ function encodeMessage(type: number, write: (encoder: encoding.Encoder) => void)
 }
 
 /**
- * Un documento abierto en memoria: el Y.Doc autoritativo, la presencia
- * (awareness) y las conexiones WebSocket de quienes lo están editando.
+ * Un documento o panel abierto en memoria: el Y.Doc autoritativo, la presencia
+ * (awareness) y las conexiones WebSocket de quienes colaboran en él.
  */
 export class Room {
   readonly doc = new Y.Doc();
   readonly awareness = new awarenessProtocol.Awareness(this.doc);
+  readonly kind: DocumentKind;
   private readonly conns = new Map<WebSocket, Connection>();
 
   /** Referencias activas (conexiones + conexiones a punto de entrar). */
@@ -55,6 +68,7 @@ export class Room {
   private saveTimer: NodeJS.Timeout | null = null;
   private saving: Promise<void> | null = null;
   private saveFailures = 0;
+  private approxBytes = 0;
 
   constructor(
     readonly id: string,
@@ -64,17 +78,44 @@ export class Room {
     private readonly options: RoomOptions,
     private readonly onIdle: (room: Room) => void,
   ) {
+    this.kind = initial.kind === "board" ? "board" : "document";
+    let seededFromTemplate = false;
+
     if (initial.state && initial.state.length > 0) {
       Y.applyUpdate(this.doc, initial.state, LOAD_ORIGIN);
+      this.approxBytes = initial.state.byteLength;
+    } else {
+      seedInitialDoc(this.doc, {
+        title: initial.title,
+        kind: this.kind,
+        templateId: initial.templateId,
+        origin: LOAD_ORIGIN,
+      });
+      if (initial.templateId && getPreview(this.doc, this.kind).length > 0) {
+        seededFromTemplate = true;
+      }
     }
+
     // El servidor no tiene estado de presencia propio.
     this.awareness.setLocalState(null);
     this.doc.on("update", this.handleDocUpdate);
     this.awareness.on("update", this.handleAwarenessUpdate);
+
+    if (seededFromTemplate) {
+      this.scheduleSave();
+    }
   }
 
   get connectionCount() {
     return this.conns.size;
+  }
+
+  countUserConnections(userId: string): number {
+    let count = 0;
+    for (const conn of this.conns.values()) {
+      if (conn.auth.user.id === userId) count++;
+    }
+    return count;
   }
 
   /** Usuarios conectados (para métricas/depuración). */
@@ -83,12 +124,22 @@ export class Room {
   }
 
   addConnection(ws: WebSocket, auth: AuthContext, onClose: () => void) {
-    const conn: Connection = { ws, auth, clientIds: new Set() };
+    const conn: Connection = {
+      ws,
+      auth,
+      clientIds: new Set(),
+      windowStart: Date.now(),
+      windowCount: 0,
+    };
     this.conns.set(ws, conn);
 
     ws.on("message", (data, isBinary) => {
       if (!isBinary) {
         ws.close(CloseCode.BadRequest, "Se esperan mensajes binarios");
+        return;
+      }
+      if (!this.checkRateLimit(conn)) {
+        ws.close(CloseCode.TooManyConnections, "Demasiados mensajes por segundo");
         return;
       }
       this.handleMessage(conn, toUint8Array(data));
@@ -116,6 +167,18 @@ export class Room {
         ),
       );
     }
+  }
+
+  private checkRateLimit(conn: Connection): boolean {
+    const maxPerSec = this.options.maxMessagesPerSecond ?? 240;
+    const now = Date.now();
+    if (now - conn.windowStart >= 1000) {
+      conn.windowStart = now;
+      conn.windowCount = 1;
+      return true;
+    }
+    conn.windowCount++;
+    return conn.windowCount <= maxPerSec;
   }
 
   private removeConnection(conn: Connection) {
@@ -146,6 +209,15 @@ export class Room {
             // Los lectores (viewer) no pueden modificar el documento:
             // ignoramos sus actualizaciones en el servidor.
             if (canEdit(conn.auth.role)) {
+              const maxDocBytes = this.options.maxDocBytes ?? 2 * 1024 * 1024;
+              if (this.approxBytes + data.byteLength > maxDocBytes) {
+                const compacted = Y.encodeStateAsUpdate(this.doc).byteLength;
+                this.approxBytes = compacted;
+                if (compacted + data.byteLength > maxDocBytes) {
+                  conn.ws.close(CloseCode.TooManyConnections, "Límite de tamaño del documento alcanzado");
+                  return;
+                }
+              }
               syncProtocol.readSyncStep2(decoder, this.doc, conn.ws, (err) => {
                 throw err;
               });
@@ -249,6 +321,7 @@ export class Room {
 
   private handleDocUpdate = (update: Uint8Array, origin: unknown) => {
     if (origin === LOAD_ORIGIN) return;
+    this.approxBytes += update.byteLength;
     const message = encodeMessage(MessageType.Sync, (e) => syncProtocol.writeUpdate(e, update));
     for (const conn of this.conns.values()) {
       if (conn.ws !== origin) this.send(conn.ws, message);
@@ -318,10 +391,13 @@ export class Room {
     this.saveTimer = null;
     this.dirty = false;
 
+    const encodedState = Y.encodeStateAsUpdate(this.doc);
+    this.approxBytes = encodedState.byteLength;
+
     const snapshot = {
-      state: Y.encodeStateAsUpdate(this.doc),
+      state: encodedState,
       title: getTitle(this.doc),
-      preview: getPreview(this.doc),
+      preview: getPreview(this.doc, this.kind),
     };
 
     this.saving = this.persistence

@@ -1,4 +1,9 @@
-import type { CloseCodeValue, DocumentRole, PresenceUser } from "../src/lib/collab/protocol";
+import type {
+  CloseCodeValue,
+  DocumentKind,
+  DocumentRole,
+  PresenceUser,
+} from "../src/lib/collab/protocol";
 
 /** Resultado de autenticar + autorizar una conexión a un documento. */
 export interface AuthContext {
@@ -14,13 +19,19 @@ export type Authorize = (token: string | null, documentId: string) => Promise<Au
 
 /**
  * Roles actuales de un documento (userId → rol), o null si ya no existe.
- * Se usa para revalidar periódicamente las conexiones abiertas.
+ * Se usa para revalidar periódicamente o en vivo las conexiones abiertas.
  */
 export type GetRoles = (documentId: string) => Promise<Map<string, DocumentRole> | null>;
 
 export interface LoadedDocument {
   /** Estado Yjs completo (update codificado) o null si nunca se guardó. */
   state: Uint8Array | null;
+  /** Título inicial en base de datos para sembrar `Y.Text("title")` si no hay estado binario. */
+  title?: string | null;
+  /** Tipo de recurso ('document' | 'board'). */
+  kind?: DocumentKind;
+  /** Identificador opcional de plantilla para inicializar recursos recién creados. */
+  templateId?: string | null;
 }
 
 export interface DocumentSnapshot {

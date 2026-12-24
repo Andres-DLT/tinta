@@ -21,36 +21,41 @@
 
 ## Funcionalidades
 
-- **Edición simultánea sin conflictos.** El documento es un CRDT ([Yjs](https://yjs.dev)): las ediciones concurrentes, incluso en la misma línea, convergen al mismo resultado en todos los clientes.
-- **Cursores y selecciones en vivo**, con el nombre y el color de cada persona, y **avatares de presencia** (quién está editando y quién solo lee).
-- **Texto enriquecido:** títulos, negrita, cursiva, subrayado, tachado, código, enlaces, listas, listas de tareas, citas, bloques de código, separadores y deshacer/rehacer (solo tus propios cambios).
-- **Título colaborativo:** el título también es un `Y.Text`, así que dos personas pueden escribirlo a la vez.
-- **Permisos:** propietario, editor y lector. Se puede invitar por email o compartir un enlace de lectura o de edición.
-- **Guardado automático** en Supabase, con debounce. Si se corta la conexión puedes seguir escribiendo y los cambios se envían al reconectar.
-- **Panel de documentos** con búsqueda, filtros (míos / compartidos) y refresco en vivo mediante Supabase Realtime.
-- **Revalidación de permisos en caliente:** si el propietario quita el acceso o cambia el rol de alguien que está conectado, el servidor detecta la diferencia al volver a comprobar el acceso y cierra la conexión. Por defecto ejecuta la comprobación cada 30 segundos.
+- **Documentos y paneles compartidos en un mismo espacio:**
+  - **Documentos editoriales:** títulos, negrita, cursiva, subrayado, tachado, resaltado (`<mark>`), código, enlaces validados con editor inline, listas, listas de tareas, citas, bloques de código, separadores, menú flotante al seleccionar texto, contador de palabras/lectura y deshacer/rehacer por autor.
+  - **Paneles de seguimiento corporativo (`kind = 'board'`):** indicadores y metas con barra de avance, seguimiento de actividades conmutable entre **tablero por etapas personalizables** (con arrastrar y soltar) y **tabla ejecutiva**, avisos fijados, **decisiones/votaciones en vivo** y recursos vinculados.
+  - **Plantillas de oficina listas para usar:** *Seguimiento de proyecto*, *Comité o junta semanal*, *Operación de área*, *Minuta de reunión* y *Propuesta ejecutiva*, sembradas de forma determinista en el servidor.
+- **Edición simultánea sin conflictos.** Todo documento o panel es un CRDT ([Yjs](https://yjs.dev)): las ediciones concurrentes convergen al mismo resultado en todos los clientes.
+- **Cursores, selecciones y presencia por tarjeta en vivo**, con el nombre y el color personalizable de cada persona.
+- **Permisos e invitaciones diferidas:** propietario, editor y lector. Puedes invitar cualquier correo electrónico (incluso si aún no tiene cuenta: su acceso queda reservado en `document_invites` y se activa automáticamente al registrarse) o compartir mediante enlace.
+- **Guardado automático + caché offline local (`IndexedDB`):** respaldo local en el navegador ante cortes de red o mientras despierta el servidor, con limpieza automática al cerrar sesión y protección `beforeunload`.
+- **Exportación a Markdown (`.md`) e impresión limpia a PDF** tanto para documentos como para paneles.
+- **Sala interactiva `/demo` sin registro:** prueba en 1 clic la colaboración CRDT entre pestañas o con un colega simulado en vivo.
+- **Revalidación de permisos en caliente:** el servidor WebSocket escucha cambios en Supabase Realtime (con *polling* de respaldo) para aplicar cambios de rol o revocaciones al instante.
+- **Sistema visual «Papel y Tinta»:** modo Claro, Oscuro y Automático con contraste AA verificado.
 
 ## Arquitectura
 
 ```mermaid
 flowchart LR
   subgraph Navegador
-    UI[Next.js + TipTap] --- YD[(Y.Doc local)]
+    UI[Next.js + TipTap + Paneles] --- YD[(Y.Doc + IndexedDB)]
   end
   UI -- "HTTP / Server Actions<br/>(cookies de sesión)" --> NX[Next.js server]
-  YD <-- "WebSocket binario<br/>protocolo Yjs + awareness" --> WS[Servidor de colaboración<br/>Node + ws]
+  YD <-- "WebSocket binario<br/>Yjs + Sec-WebSocket-Protocol" --> WS[Servidor de colaboración<br/>Node + ws]
   NX -- "supabase-js (RLS)" --> SB[(Supabase<br/>Auth · Postgres · Realtime)]
   WS -- "service role:<br/>valida JWT, carga y guarda" --> SB
   UI -. "Realtime (panel)" .-> SB
+  WS -. "Realtime (permisos)" .-> SB
 ```
 
-1. **Next.js** sirve la UI, gestiona el login (Supabase Auth con cookies vía `@supabase/ssr`) y las operaciones de metadatos (crear, borrar, compartir) protegidas por RLS.
-2. Al abrir un documento, el navegador conecta por WebSocket a `ws://…/<documentId>?token=<access_token>`.
+1. **Next.js** sirve la UI, la sala pública `/demo`, el login (Supabase Auth con cookies vía `@supabase/ssr`) y las operaciones de metadatos protegidas por RLS.
+2. Al abrir un documento o panel, el navegador conecta por WebSocket a `ws://…/<documentId>` enviando el token en la cabecera `Sec-WebSocket-Protocol` (sin exponer el JWT en la URL ni en logs de proxies).
 3. El **servidor de colaboración** (`server/`):
-   - valida el JWT de Supabase y comprueba la pertenencia al documento. Si no hay acceso, cierra con un código propio: `4401` token, `4403` acceso, `4404` no existe, `4409` permisos cambiados;
-   - mantiene en memoria un `Y.Doc` por documento abierto (una *room*), reenvía cada actualización al resto de clientes y la presencia (cursores);
-   - impone la identidad real en la presencia (nadie puede hacerse pasar por otro en los cursores) e ignora las escrituras de los lectores;
-   - programa el guardado del estado binario, el título y una vista previa en Postgres tras 1,5 segundos de inactividad o al llegar a 10 segundos de edición continua.
+   - valida el JWT de Supabase, comprueba la pertenencia e impone límites de memoria, conexiones y tasa de mensajes (`4401`, `4403`, `4404`, `4409`, `4429`);
+   - carga metadatos y estado binario en una sola consulta, siembra títulos/plantillas iniciales de forma autoritativa y mantiene una *room* en memoria por archivo abierto;
+   - impone la identidad real en la presencia (cursores y tarjetas activas) e ignora las escrituras de los lectores;
+   - programa el guardado atómico del estado binario, el título y la vista previa en Postgres tras 1,5 segundos de inactividad o al llegar a 10 segundos de edición continua.
 
 ### Qué pasa si falla el guardado
 
@@ -70,11 +75,12 @@ La interfaz usa Tailwind CSS 4. Supabase Realtime actualiza el panel de document
 | Tabla | Contenido | Acceso de clientes |
 |---|---|---|
 | `profiles` | nombre, email y color del cursor (se crea al registrarse) | el propio perfil y los de tus colaboradores |
-| `documents` | título, vista previa, acceso por enlace | miembros; solo el propietario cambia el acceso o borra |
-| `document_members` | rol de cada usuario en cada documento | miembros leen; el propietario gestiona |
+| `documents` | título, tipo (`document` \| `board`), plantilla, vista previa, acceso por enlace | miembros; solo el propietario cambia el acceso o borra |
+| `document_members` | rol de cada usuario en cada archivo | miembros leen; el propietario gestiona |
+| `document_invites` | invitaciones pendientes por correo antes del registro | miembros leen; solo el propietario actualiza o cancela |
 | `document_states` | estado binario Yjs (`bytea`) | **ninguno**, solo el servidor WS (service role) |
 
-Las altas pasan por funciones RPC que validan: `create_document`, `open_document` (añade al usuario si el documento se comparte por enlace) y `add_document_member`. El servidor usa `save_document_snapshot`, que guarda de forma atómica y solo puede ejecutarlo la service role.
+Las altas pasan por funciones RPC que validan: `create_document`, `open_document` (añade al usuario si el archivo se comparte por enlace), `invite_document_member` (añade al instante o guarda invitación diferida) y `add_document_member`. El servidor usa `save_document_snapshot`, que guarda de forma atómica y solo puede ejecutarlo la service role.
 
 ## Puesta en marcha
 

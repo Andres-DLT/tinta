@@ -40,13 +40,17 @@ const supabase = createClient<Database>(supabaseUrl, secretKey, {
   auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
 });
 
-const { authorize, persistence, getRoles } = createSupabaseBackend(supabase);
+const { authorize, persistence, getRoles, subscribeRoleChanges } = createSupabaseBackend(supabase);
 const server = createCollabServer({
   authorize,
   persistence,
   getRoles,
   allowedOrigins,
   logger: consoleLogger,
+});
+
+const unsubscribeRoles = subscribeRoleChanges((documentId) => {
+  void server.revalidateRoom(documentId);
 });
 
 server
@@ -68,6 +72,7 @@ async function shutdown(signal: string) {
   consoleLogger.info(`Recibido ${signal}: guardando documentos y cerrando…`);
   const forceExit = setTimeout(() => process.exit(1), 10_000);
   forceExit.unref();
+  unsubscribeRoles();
   await server.close();
   process.exit(0);
 }

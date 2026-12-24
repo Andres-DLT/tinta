@@ -321,4 +321,56 @@ describe("servidor de colaboración", () => {
       }
     });
   }
+
+  test("autentica por Sec-WebSocket-Protocol sin token en la URL y siembra título/plantilla de panel", async () => {
+    const BOARD_DOC = "44444444-4444-4444-8444-444444444444";
+    const { encodeAuthProtocols } = await import("../src/lib/collab/protocol");
+    let savedTitle = "";
+    let savedPreview = "";
+
+    const instance = createCollabServer({
+      logger: silentLogger,
+      room: { saveDebounceMs: 40, saveMaxWaitMs: 120 },
+      authorize: async (token, docId) => {
+        assert.equal(token, "user:a");
+        assert.equal(docId, BOARD_DOC);
+        return { user: users.alice, role: "owner" };
+      },
+      persistence: {
+        async load() {
+          return {
+            state: null,
+            title: "Panel Ejecutivo Q1",
+            kind: "board",
+            templateId: "project-board",
+          };
+        },
+        async save(_, snapshot) {
+          savedTitle = snapshot.title;
+          savedPreview = snapshot.preview;
+          return true;
+        },
+      },
+    });
+
+    const port = await instance.listen(0, "127.0.0.1");
+    const doc = new Y.Doc();
+    const client = new WebsocketProvider(`ws://127.0.0.1:${port}`, BOARD_DOC, doc, {
+      protocols: encodeAuthProtocols("user:a"),
+      WebSocketPolyfill: WebSocket as unknown as typeof globalThis.WebSocket,
+      disableBc: true,
+    });
+
+    try {
+      await waitFor(() => client.synced, "sync por subprotocolo");
+      assert.ok(!client.url.includes("token="), "la URL no debe exponer el token");
+      await waitFor(() => doc.getText(TITLE_FIELD).toString() === "Panel Ejecutivo Q1", "título inicial sembrado");
+      await waitFor(() => savedTitle === "Panel Ejecutivo Q1", "guardado automático de plantilla");
+      assert.match(savedPreview, /indicadores/);
+    } finally {
+      disconnect(client);
+      doc.destroy();
+      await instance.close();
+    }
+  });
 });
