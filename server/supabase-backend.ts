@@ -54,22 +54,24 @@ export function createSupabaseBackend(supabase: AdminClient) {
 
   const persistence: Persistence = {
     async load(documentId) {
+      // Consulta unificada: metadatos iniciales + estado binario Yjs en un solo round-trip.
       const { data: doc, error } = await supabase
         .from("documents")
-        .select("id")
+        .select("id, title, kind, template_id, document_states(state)")
         .eq("id", documentId)
         .maybeSingle();
       if (error) throw error;
       if (!doc) return null;
 
-      const { data: stored, error: stateError } = await supabase
-        .from("document_states")
-        .select("state")
-        .eq("document_id", documentId)
-        .maybeSingle();
-      if (stateError) throw stateError;
+      const rel = doc.document_states;
+      const rawState = Array.isArray(rel) ? rel[0]?.state : rel?.state;
 
-      return { state: stored ? byteaToBytes(stored.state) : null };
+      return {
+        state: rawState ? byteaToBytes(rawState) : null,
+        title: doc.title,
+        kind: doc.kind,
+        templateId: doc.template_id,
+      };
     },
 
     async save(documentId, snapshot) {
@@ -95,5 +97,37 @@ export function createSupabaseBackend(supabase: AdminClient) {
     return new Map(doc.document_members.map((m) => [m.user_id, m.role]));
   };
 
-  return { authorize, persistence, getRoles };
+  /**
+   * Suscripción en tiempo real a cambios de miembros o eliminación de documentos
+   * para aplicar revocaciones y cambios de rol sin esperar al intervalo de polling.
+   */
+  const subscribeRoleChanges = (onDocumentAffected: (documentId: string) => void) => {
+    const channel = supabase
+      .channel("collab-server:permissions")
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "document_members" },
+        (payload) => {
+          const docId =
+            (payload.new as { document_id?: string } | null)?.document_id ??
+            (payload.old as { document_id?: string } | null)?.document_id;
+          if (docId) onDocumentAffected(docId);
+        },
+      )
+      .on(
+        "postgres_changes",
+        { event: "DELETE", schema: "public", table: "documents" },
+        (payload) => {
+          const docId = (payload.old as { id?: string } | null)?.id;
+          if (docId) onDocumentAffected(docId);
+        },
+      )
+      .subscribe();
+
+    return () => {
+      void supabase.removeChannel(channel);
+    };
+  };
+
+  return { authorize, persistence, getRoles, subscribeRoleChanges };
 }

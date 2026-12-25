@@ -1,7 +1,12 @@
 import http from "node:http";
 import type { Duplex } from "node:stream";
 import { WebSocketServer, type WebSocket } from "ws";
-import { CloseCode, isUuid } from "../src/lib/collab/protocol";
+import {
+  COLLAB_SUBPROTOCOL,
+  CloseCode,
+  extractTokenFromProtocols,
+  isUuid,
+} from "../src/lib/collab/protocol";
 import { Room, type RoomOptions } from "./room";
 import {
   CollabError,
@@ -23,6 +28,8 @@ export interface CollabServerOptions {
   allowedOrigins?: string[];
   heartbeatIntervalMs?: number;
   maxPayloadBytes?: number;
+  maxConnectionsPerRoom?: number;
+  maxConnectionsPerUserPerRoom?: number;
   room?: Partial<RoomOptions>;
 }
 
@@ -35,18 +42,23 @@ export const consoleLogger: Logger = {
 /**
  * Servidor WebSocket de colaboración en tiempo real basado en Yjs.
  *
- * URL de conexión:  ws(s)://host/<documentId>?token=<access_token de Supabase>
+ * URL de conexión:  ws(s)://host/<documentId>
+ * Autenticación:    subprotocolo `Sec-WebSocket-Protocol` (`tinta-v1, tinta-auth.<b64>`)
+ *                   con respaldo compatible en `?token=<access_token>`.
  *
- * Cada documento abierto vive en memoria como una `Room`. Las actualizaciones
- * (CRDT) se reenvían al resto de clientes al instante y se persisten con
- * debounce. Cuando sale el último cliente se guarda y se libera la memoria.
+ * Cada documento o panel abierto vive en memoria como una `Room`. Las
+ * actualizaciones CRDT se reenvían al instante y se persisten con debounce.
  */
 export function createCollabServer(options: CollabServerOptions) {
   const logger = options.logger ?? consoleLogger;
   const roomOptions: RoomOptions = {
     saveDebounceMs: options.room?.saveDebounceMs ?? 1500,
     saveMaxWaitMs: options.room?.saveMaxWaitMs ?? 10_000,
+    maxDocBytes: options.room?.maxDocBytes ?? 2 * 1024 * 1024,
+    maxMessagesPerSecond: options.room?.maxMessagesPerSecond ?? 240,
   };
+  const maxConnectionsPerRoom = options.maxConnectionsPerRoom ?? 60;
+  const maxConnectionsPerUserPerRoom = options.maxConnectionsPerUserPerRoom ?? 12;
   const allowedOrigins = new Set(options.allowedOrigins?.filter(Boolean) ?? []);
 
   /** Salas cargándose o cargadas (promesa compartida por conexiones simultáneas). */
@@ -58,7 +70,9 @@ export function createCollabServer(options: CollabServerOptions) {
 
   const wss = new WebSocketServer({
     noServer: true,
-    maxPayload: options.maxPayloadBytes ?? 10 * 1024 * 1024,
+    // 1 MB por mensaje: suficiente para texto rico y paneles, protege instancias de 512 MB RAM.
+    maxPayload: options.maxPayloadBytes ?? 1 * 1024 * 1024,
+    handleProtocols: (protocols) => (protocols.has(COLLAB_SUBPROTOCOL) ? COLLAB_SUBPROTOCOL : false),
   });
 
   const httpServer = http.createServer((req, res) => {
@@ -70,12 +84,14 @@ export function createCollabServer(options: CollabServerOptions) {
         "access-control-allow-origin": "*",
         "cache-control": "no-store",
       });
-      res.end(JSON.stringify({
-        status: "ok",
-        rooms: loadedRooms.size,
-        connections: wss.clients.size,
-        revision: process.env.RENDER_GIT_COMMIT?.slice(0, 8),
-      }));
+      res.end(
+        JSON.stringify({
+          status: "ok",
+          rooms: loadedRooms.size,
+          connections: wss.clients.size,
+          revision: process.env.RENDER_GIT_COMMIT?.slice(0, 8),
+        }),
+      );
       return;
     }
     res.writeHead(426, { "content-type": "text/plain; charset=utf-8" });
@@ -89,7 +105,7 @@ export function createCollabServer(options: CollabServerOptions) {
   async function loadRoom(documentId: string): Promise<Room> {
     const loaded = await options.persistence.load(documentId);
     if (!loaded) throw new CollabError(CloseCode.NotFound, "Documento no encontrado");
-    logger.info("Documento cargado", { room: documentId });
+    logger.info("Documento cargado", { room: documentId, kind: loaded.kind ?? "document" });
     const room = new Room(documentId, loaded, options.persistence, logger, roomOptions, unloadRoom);
     loadedRooms.set(documentId, room);
     return room;
@@ -144,7 +160,9 @@ export function createCollabServer(options: CollabServerOptions) {
 
     const url = new URL(req.url ?? "/", "http://localhost");
     const documentId = decodeURIComponent(url.pathname.replace(/^\/+|\/+$/g, ""));
-    const token = url.searchParams.get("token");
+    const token =
+      extractTokenFromProtocols(req.headers["sec-websocket-protocol"]) ??
+      url.searchParams.get("token");
 
     let auth: AuthContext | null = null;
     let room: Room | null = null;
@@ -156,6 +174,18 @@ export function createCollabServer(options: CollabServerOptions) {
       if (!isUuid(documentId)) throw new CollabError(CloseCode.NotFound, "Documento no válido");
       auth = await options.authorize(token, documentId);
       room = await acquireRoom(documentId);
+
+      if (
+        room.connectionCount >= maxConnectionsPerRoom ||
+        room.countUserConnections(auth.user.id) >= maxConnectionsPerUserPerRoom
+      ) {
+        releaseRoom(room);
+        room = null;
+        throw new CollabError(
+          CloseCode.TooManyConnections,
+          "Se alcanzó el límite de conexiones activas en este documento",
+        );
+      }
     } catch (err) {
       if (err instanceof CollabError) {
         failure = { code: err.code, reason: err.message };
@@ -212,21 +242,29 @@ export function createCollabServer(options: CollabServerOptions) {
   }, options.heartbeatIntervalMs ?? 30_000);
   heartbeat.unref();
 
-  // Revalida permisos: si a alguien le quitan el acceso o le cambian el rol
-  // mientras está conectado, se cierra su conexión.
   const getRoles = options.getRoles;
+
+  async function revalidateRoom(documentId: string) {
+    if (!getRoles) return;
+    const room = loadedRooms.get(documentId);
+    if (!room || room.connectionCount === 0) return;
+    try {
+      const roles = await getRoles(room.id);
+      room.applyRoles(roles);
+    } catch (err: unknown) {
+      logger.warn("No se pudieron revalidar los permisos", {
+        room: room.id,
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
+  }
+
+  // Revalida permisos periódicamente como red de seguridad además de Realtime.
   const permissionsCheck = getRoles
     ? setInterval(() => {
         for (const room of loadedRooms.values()) {
           if (room.connectionCount === 0) continue;
-          getRoles(room.id)
-            .then((roles) => room.applyRoles(roles))
-            .catch((err: unknown) =>
-              logger.warn("No se pudieron revalidar los permisos", {
-                room: room.id,
-                error: err instanceof Error ? err.message : String(err),
-              }),
-            );
+          void revalidateRoom(room.id);
         }
       }, options.permissionsCheckIntervalMs ?? 30_000)
     : null;
@@ -244,6 +282,9 @@ export function createCollabServer(options: CollabServerOptions) {
         });
       });
     },
+
+    /** Revalida inmediatamente los permisos de una sala si está abierta en memoria. */
+    revalidateRoom,
 
     /** Número de documentos cargados en memoria. */
     get roomCount() {

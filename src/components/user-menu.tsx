@@ -1,30 +1,10 @@
-import { LogOut } from "lucide-react";
-import { signOut } from "@/app/login/actions";
 import { getCurrentUser } from "@/lib/auth";
-import { Avatar } from "./ui";
+import { ProfileMenuControls } from "./profile-dialog";
 
 /** Lee la sesión: debe renderizarse dentro de un <Suspense>. */
 export async function UserMenu() {
   const user = await getCurrentUser();
-  return (
-    <div className="flex items-center gap-3">
-      <div className="hidden text-right sm:block">
-        <p className="text-sm leading-tight font-medium">{user.name}</p>
-        <p className="text-xs leading-tight text-muted">{user.email}</p>
-      </div>
-      <Avatar name={user.name} color={user.color} />
-      <form action={signOut}>
-        <button
-          type="submit"
-          title="Cerrar sesión"
-          className="grid size-9 place-items-center rounded-lg text-muted transition-colors hover:bg-surface-2 hover:text-fg"
-        >
-          <LogOut className="size-4" aria-hidden />
-          <span className="sr-only">Cerrar sesión</span>
-        </button>
-      </form>
-    </div>
-  );
+  return <ProfileMenuControls name={user.name} email={user.email} color={user.color} />;
 }
 
 export function UserMenuSkeleton() {

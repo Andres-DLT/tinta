@@ -55,8 +55,13 @@ export function Presence({
   const visible = others.slice(0, MAX_VISIBLE);
   const hidden = others.length - visible.length;
 
+  const total = others.length + 1;
+
   return (
-    <div className="flex items-center" aria-label={`${others.length + 1} personas en el documento`}>
+    <div
+      className="flex items-center"
+      aria-label={`${total} ${total === 1 ? "persona" : "personas"} en este archivo`}
+    >
       <div className="flex -space-x-1">
         {visible.map((user) => (
           <Avatar

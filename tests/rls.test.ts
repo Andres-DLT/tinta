@@ -186,4 +186,52 @@ describe("compartir", () => {
     );
     assert.equal(res.affectedRows, 1);
   });
+
+  it("permite crear paneles con plantilla e invitar correos aún no registrados", async () => {
+    const boardId = await as(ALICE, async (q) => {
+      const { rows } = await q<{ id: string }>(
+        "select public.create_document('Panel Finanzas', 'board', 'project-board') as id",
+      );
+      return rows[0].id;
+    });
+
+    const opened = await as(ALICE, (q) =>
+      q<{ kind: string; template_id: string }>("select kind, template_id from public.open_document($1)", [boardId]),
+    );
+    assert.equal(opened.rows[0].kind, "board");
+    assert.equal(opened.rows[0].template_id, "project-board");
+
+    // Invitación diferida a un correo sin cuenta todavía
+    const statusRes = await as(ALICE, (q) =>
+      q<{ status: string }>(
+        "select public.invite_document_member($1, 'Nuevo@Empresa.com', 'editor') as status",
+        [boardId],
+      ),
+    );
+    assert.equal(statusRes.rows[0].status, "pending");
+
+    // Un usuario ajeno sin acceso al panel no puede ver las invitaciones pendientes
+    const outsiderInvites = await as(CAROL, (q) =>
+      q("select email from public.document_invites where document_id = $1", [boardId]),
+    );
+    assert.equal(outsiderInvites.rows.length, 0);
+
+    // Cuando la persona invitada se registra, recibe acceso automático y se limpia la invitación
+    const DANA = "00000000-0000-4000-8000-00000000000d";
+    await db.exec(`
+      insert into auth.users (id, email, raw_user_meta_data)
+      values ('${DANA}', 'nuevo@empresa.com', '{"display_name":"Dana"}');
+    `);
+
+    const danaOpen = await as(DANA, (q) =>
+      q<{ role: string; kind: string }>("select role, kind from public.open_document($1)", [boardId]),
+    );
+    assert.equal(danaOpen.rows[0].role, "editor");
+    assert.equal(danaOpen.rows[0].kind, "board");
+
+    const remaining = await as(ALICE, (q) =>
+      q("select email from public.document_invites where document_id = $1", [boardId]),
+    );
+    assert.equal(remaining.rows.length, 0);
+  });
 });
