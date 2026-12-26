@@ -181,11 +181,9 @@ tests/                      tests del servidor WS, de RLS y de contraste
 
 ## Limitaciones y siguientes pasos
 
-- **Una instancia del servidor WS.** Cada documento vive en la memoria de un proceso. Para escalar horizontalmente hace falta enrutar por `documentId` (sticky) o sincronizar instancias con pub/sub (p. ej. Redis o `y-redis`).
-- **Sin historial de versiones.** Yjs permite guardar *snapshots* para implementarlo.
-- **Invitaciones solo a cuentas existentes.** Una mejora natural es enviar un email de invitación.
-- El token viaja en la query string del WebSocket (es lo que soporta `y-websocket`). Caduca en 1 h y se renueva solo, pero conviene no registrar URLs completas en los logs del proxy.
-- Ideas: comentarios en línea, exportar a Markdown/PDF, caché offline con `y-indexeddb` y modo oscuro manual.
+- **Una instancia del servidor WS.** Cada documento vive en la memoria de un proceso. El bus `server/room-bus.ts` deja lista la interfaz para escalar horizontalmente con pub/sub (p. ej. Redis o `y-redis`) si algún día se despliegan varias réplicas.
+- **Migraciones SQL.** En producción conviene automatizar `supabase db push` desde CI antes del despliegue web cuando se agreguen nuevas migraciones.
+- **Correos de invitación.** Se activan automáticamente al definir `RESEND_API_KEY` (y opcionalmente `INVITE_FROM_EMAIL`). Sin esa clave, las invitaciones diferidas siguen reservando el acceso en `document_invites`.
 
 ## Licencia
 

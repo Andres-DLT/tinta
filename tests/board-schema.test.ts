@@ -18,6 +18,7 @@ import {
   extractTokenFromProtocols,
   sanitizeLinkUrl,
 } from "../src/lib/collab/protocol";
+import { boardToCsv, boardToExcelXml } from "../src/lib/collab/board-export";
 import { seedInitialDoc } from "../src/lib/collab/templates";
 
 describe("paneles colaborativos (CRDT Yjs)", () => {
@@ -93,5 +94,28 @@ describe("paneles colaborativos (CRDT Yjs)", () => {
     const token = "user:alice.jwt_token-123";
     const protocols = encodeAuthProtocols(token);
     assert.equal(extractTokenFromProtocols(protocols.join(", ")), token);
+  });
+
+  it("exporta paneles a CSV (UTF-8 BOM y seguro ante fórmulas) y Excel XML multihoja", () => {
+    const doc = new Y.Doc();
+    seedInitialDoc(doc, {
+      title: "Cierre <Q4>",
+      kind: "board",
+      templateId: "project-board",
+    });
+    addBoardTask(doc, { title: "=CMD|' /C calc'!A0", stage: "pending", owner: "Finanzas" });
+
+    const data = readBoardData(doc);
+    const csv = boardToCsv("Cierre <Q4>", data);
+    assert.ok(csv.startsWith("\uFEFF"));
+    assert.match(csv, /'=CMD\|/);
+
+    const xls = boardToExcelXml("Cierre <Q4>", data);
+    assert.match(xls, /ss:Name="Indicadores"/);
+    assert.match(xls, /ss:Name="Actividades"/);
+    assert.match(xls, /ss:Name="Decisiones"/);
+    assert.match(xls, /ss:Name="Recursos"/);
+    assert.match(xls, /Cierre &lt;Q4&gt;/);
+    doc.destroy();
   });
 });

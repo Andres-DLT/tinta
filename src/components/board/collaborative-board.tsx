@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { ArrowLeft, Download, Eye, LayoutGrid, Printer, RefreshCw } from "lucide-react";
+import { ArrowLeft, Download, Eye, FileSpreadsheet, LayoutGrid, Printer, RefreshCw } from "lucide-react";
 import { ConnectionBadge } from "@/components/editor/connection-badge";
 import { CenteredMessage, EditorSkeleton } from "@/components/editor/document-editor";
 import { Presence } from "@/components/editor/presence";
@@ -10,6 +10,10 @@ import { TitleInput } from "@/components/editor/title-input";
 import { useCollaboration } from "@/components/editor/use-collaboration";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { Button, buttonStyles, cn } from "@/components/ui";
+import { CommentsDrawer } from "@/components/workspace/comments-drawer";
+import { HistoryDrawer } from "@/components/workspace/history-drawer";
+import { FileActionsMenu } from "@/components/workspace/save-template-dialog";
+import { boardToCsv, boardToExcelXml } from "@/lib/collab/board-export";
 import { boardToMarkdown, readBoardData } from "@/lib/collab/board-schema";
 import {
   TITLE_FIELD,
@@ -26,6 +30,20 @@ export interface CollaborativeBoardProps {
   linkAccess: LinkAccess;
   user: PresenceUser;
   availableDocs?: LinkableWorkspaceDoc[];
+}
+
+function downloadBlob(content: string, filename: string, mime: string) {
+  const blob = new Blob([content], { type: mime });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+function slugTitle(raw: string): string {
+  return raw.toLowerCase().replace(/[^a-z0-9-_]+/gi, "-").replace(/^-|-$/g, "") || "panel";
 }
 
 export function CollaborativeBoard({
@@ -55,22 +73,34 @@ export function CollaborativeBoard({
 
   const { doc, provider } = session;
 
-  const handleExportMarkdown = () => {
+  const currentBoard = () => {
     const title = doc.getText(TITLE_FIELD).toString().trim() || "panel-tinta";
-    const md = boardToMarkdown(title, readBoardData(doc));
-    const blob = new Blob([md], { type: "text/markdown;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `${title.toLowerCase().replace(/[^a-z0-9-_]+/gi, "-").replace(/^-|-$/g, "") || "panel"}.md`;
-    a.click();
-    URL.revokeObjectURL(url);
+    return { title, slug: slugTitle(title), data: readBoardData(doc) };
+  };
+
+  const handleExportMarkdown = () => {
+    const { title, slug, data } = currentBoard();
+    downloadBlob(boardToMarkdown(title, data), `${slug}.md`, "text/markdown;charset=utf-8");
+  };
+
+  const handleExportCsv = () => {
+    const { title, slug, data } = currentBoard();
+    downloadBlob(boardToCsv(title, data), `${slug}.csv`, "text/csv;charset=utf-8");
+  };
+
+  const handleExportExcel = () => {
+    const { title, slug, data } = currentBoard();
+    downloadBlob(
+      boardToExcelXml(title, data),
+      `${slug}.xls`,
+      "application/vnd.ms-excel;charset=utf-8",
+    );
   };
 
   return (
     <div className="flex min-h-dvh flex-col">
       <header className="no-print sticky top-0 z-30 border-b border-line bg-surface/90 backdrop-blur-sm">
-        <div className="mx-auto flex h-14 max-w-7xl items-center gap-2 px-3 sm:px-5">
+        <div className="mx-auto flex h-14 max-w-7xl items-center gap-1.5 px-3 sm:gap-2 sm:px-5">
           <Link
             href="/docs"
             title="Volver a mi espacio"
@@ -94,10 +124,29 @@ export function CollaborativeBoard({
           </div>
 
           {!editable && (
-            <span className="hidden items-center gap-1.5 rounded-full bg-surface-2 px-2.5 py-1 text-xs font-medium text-muted lg:inline-flex">
+            <span className="hidden items-center gap-1.5 rounded-full bg-surface-2 px-2.5 py-1 text-xs font-medium text-muted xl:inline-flex">
               <Eye className="size-3.5" aria-hidden /> Solo lectura
             </span>
           )}
+
+          <button
+            type="button"
+            onClick={handleExportCsv}
+            title="Exportar a CSV (compatible con Excel)"
+            className="hidden h-8 shrink-0 items-center gap-1 rounded-lg border border-line bg-surface px-2 text-[11px] font-medium text-muted hover:bg-surface-2 hover:text-fg lg:inline-flex cursor-pointer"
+          >
+            CSV
+          </button>
+
+          <button
+            type="button"
+            onClick={handleExportExcel}
+            title="Exportar libro de Excel (.xls con hojas separadas)"
+            className="hidden size-8 shrink-0 place-items-center rounded-lg border border-line bg-surface text-muted hover:bg-surface-2 hover:text-fg md:grid cursor-pointer"
+          >
+            <FileSpreadsheet className="size-4" aria-hidden />
+            <span className="sr-only">Exportar a Excel</span>
+          </button>
 
           <button
             type="button"
@@ -118,6 +167,10 @@ export function CollaborativeBoard({
             <Printer className="size-4" aria-hidden />
             <span className="sr-only">Imprimir o guardar PDF</span>
           </button>
+
+          <CommentsDrawer documentId={documentId} role={role} self={user} />
+          <HistoryDrawer documentId={documentId} role={role} />
+          <FileActionsMenu documentId={documentId} />
 
           <ConnectionBadge status={status} synced={synced} />
           <Presence awareness={provider.awareness} self={user} />

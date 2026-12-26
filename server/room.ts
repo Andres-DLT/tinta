@@ -69,6 +69,11 @@ export class Room {
   private saving: Promise<void> | null = null;
   private saveFailures = 0;
   private approxBytes = 0;
+  private pendingUpdates: Uint8Array[] = [];
+  private uncompactedCount = 0;
+  private lastUpdateId: number | null = null;
+
+  private static readonly COMPACT_AFTER_UPDATES = 20;
 
   constructor(
     readonly id: string,
@@ -84,7 +89,20 @@ export class Room {
     if (initial.state && initial.state.length > 0) {
       Y.applyUpdate(this.doc, initial.state, LOAD_ORIGIN);
       this.approxBytes = initial.state.byteLength;
-    } else {
+    }
+
+    if (initial.updates && initial.updates.length > 0) {
+      for (const delta of initial.updates) {
+        if (delta.byteLength > 0) {
+          Y.applyUpdate(this.doc, delta, LOAD_ORIGIN);
+          this.approxBytes += delta.byteLength;
+          this.uncompactedCount++;
+        }
+      }
+      this.lastUpdateId = initial.lastUpdateId ?? null;
+    }
+
+    if (!initial.state?.length && !initial.updates?.length) {
       seedInitialDoc(this.doc, {
         title: initial.title,
         kind: this.kind,
@@ -322,6 +340,7 @@ export class Room {
   private handleDocUpdate = (update: Uint8Array, origin: unknown) => {
     if (origin === LOAD_ORIGIN) return;
     this.approxBytes += update.byteLength;
+    this.pendingUpdates.push(update);
     const message = encodeMessage(MessageType.Sync, (e) => syncProtocol.writeUpdate(e, update));
     for (const conn of this.conns.values()) {
       if (conn.ws !== origin) this.send(conn.ws, message);
@@ -391,6 +410,49 @@ export class Room {
     this.saveTimer = null;
     this.dirty = false;
 
+    const batch = this.pendingUpdates;
+    this.pendingUpdates = [];
+
+    const supportsIncremental = Boolean(this.persistence.appendUpdate && this.persistence.compact);
+    const shouldCompact =
+      !supportsIncremental ||
+      this.refs === 0 ||
+      this.uncompactedCount + batch.length >= Room.COMPACT_AFTER_UPDATES ||
+      batch.length === 0;
+
+    if (!shouldCompact && batch.length > 0 && this.persistence.appendUpdate) {
+      const mergedDelta = batch.length === 1 ? batch[0] : Y.mergeUpdates(batch);
+      this.saving = this.persistence
+        .appendUpdate(this.id, mergedDelta)
+        .then((updateId) => {
+          this.saveFailures = 0;
+          if (updateId === null) {
+            this.logger.info("El documento ya no existe; cerrando conexiones", { room: this.id });
+            this.closeAll(CloseCode.NotFound, "Documento eliminado");
+            return;
+          }
+          this.lastUpdateId = updateId;
+          this.uncompactedCount++;
+        })
+        .catch((err: unknown) => {
+          this.pendingUpdates = [...batch, ...this.pendingUpdates];
+          this.logger.error("Error guardando update incremental; se reintentará", {
+            room: this.id,
+            error: err instanceof Error ? err.message : String(err),
+          });
+          if (!this.destroyed) {
+            this.saveFailures++;
+            this.scheduleSave(true);
+          }
+        })
+        .finally(() => {
+          this.saving = null;
+        });
+
+      await this.saving;
+      return;
+    }
+
     const encodedState = Y.encodeStateAsUpdate(this.doc);
     this.approxBytes = encodedState.byteLength;
 
@@ -400,16 +462,23 @@ export class Room {
       preview: getPreview(this.doc, this.kind),
     };
 
-    this.saving = this.persistence
-      .save(this.id, snapshot)
+    const persistPromise = this.persistence.compact
+      ? this.persistence.compact(this.id, snapshot, this.lastUpdateId)
+      : this.persistence.save(this.id, snapshot);
+
+    this.saving = persistPromise
       .then((exists) => {
         this.saveFailures = 0;
+        if (this.persistence.compact) {
+          this.uncompactedCount = 0;
+        }
         if (!exists) {
           this.logger.info("El documento ya no existe; cerrando conexiones", { room: this.id });
           this.closeAll(CloseCode.NotFound, "Documento eliminado");
         }
       })
       .catch((err: unknown) => {
+        this.pendingUpdates = [...batch, ...this.pendingUpdates];
         this.logger.error("Error guardando el documento; se reintentará", {
           room: this.id,
           error: err instanceof Error ? err.message : String(err),

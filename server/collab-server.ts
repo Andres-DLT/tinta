@@ -286,6 +286,16 @@ export function createCollabServer(options: CollabServerOptions) {
     /** Revalida inmediatamente los permisos de una sala si está abierta en memoria. */
     revalidateRoom,
 
+    /** Descarta la sala en memoria y pide a los clientes recargar (p. ej. tras restaurar una versión). */
+    reloadRoom(documentId: string) {
+      const room = loadedRooms.get(documentId);
+      if (!room) return;
+      loadedRooms.delete(documentId);
+      rooms.delete(documentId);
+      room.closeAll(CloseCode.PermissionsChanged, "Versión restaurada");
+      room.destroy();
+    },
+
     /** Número de documentos cargados en memoria. */
     get roomCount() {
       return loadedRooms.size;

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Check, Clock, Copy, Globe, Loader2, Lock, MailPlus, Share2, X } from "lucide-react";
 import { Avatar, Button, cn } from "@/components/ui";
+import { sendInviteEmailAction } from "@/app/docs/actions";
 import type { DocumentRole, LinkAccess } from "@/lib/collab/protocol";
 import { createClient } from "@/lib/supabase/client";
 
@@ -144,13 +145,21 @@ export function ShareDialog({
         p_role: inviteRole,
       });
       if (rpcError) return { error: rpcErrorMessage(rpcError.message) };
+      const mailResult = await sendInviteEmailAction({
+        documentId,
+        to: target,
+        role: inviteRole,
+        isPendingAccount: status === "pending",
+        origin: window.location.origin,
+      });
       setEmail("");
+      const emailNote = mailResult.sent ? " Además, se envió un correo con el enlace directo." : "";
       if (status === "pending") {
         return {
-          notice: `Invitación reservada para ${target.toLowerCase()}. Recibirá acceso automático en cuanto cree su cuenta.`,
+          notice: `Invitación reservada para ${target.toLowerCase()}. Recibirá acceso automático en cuanto cree su cuenta.${emailNote}`,
         };
       }
-      return { notice: `Se concedió acceso a ${target.toLowerCase()}.` };
+      return { notice: `Se concedió acceso a ${target.toLowerCase()}.${emailNote}` };
     });
   };
 

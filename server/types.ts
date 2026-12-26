@@ -26,6 +26,10 @@ export type GetRoles = (documentId: string) => Promise<Map<string, DocumentRole>
 export interface LoadedDocument {
   /** Estado Yjs completo (update codificado) o null si nunca se guardó. */
   state: Uint8Array | null;
+  /** Updates incrementales aún no compactados en `document_states`. */
+  updates?: Uint8Array[];
+  /** Último id de la bitácora incremental aplicado al cargar. */
+  lastUpdateId?: number | null;
   /** Título inicial en base de datos para sembrar `Y.Text("title")` si no hay estado binario. */
   title?: string | null;
   /** Tipo de recurso ('document' | 'board'). */
@@ -45,6 +49,14 @@ export interface Persistence {
   load(documentId: string): Promise<LoadedDocument | null>;
   /** Devuelve false si el documento ya no existe (p. ej. fue borrado). */
   save(documentId: string, snapshot: DocumentSnapshot): Promise<boolean>;
+  /** Opcional: añade un update incremental Yjs a la bitácora append-only. */
+  appendUpdate?(documentId: string, update: Uint8Array): Promise<number | null>;
+  /** Opcional: compacta snapshot y elimina updates incrementales hasta `maxUpdateId`. */
+  compact?(
+    documentId: string,
+    snapshot: DocumentSnapshot,
+    maxUpdateId: number | null,
+  ): Promise<boolean>;
 }
 
 export interface Logger {

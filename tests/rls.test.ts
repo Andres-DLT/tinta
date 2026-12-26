@@ -235,3 +235,101 @@ describe("compartir", () => {
     assert.equal(remaining.rows.length, 0);
   });
 });
+
+describe("evolución corporativa (áreas, favoritos, historial, comentarios, plantillas y log incremental)", () => {
+  it("protege updates binarios, permite áreas/favoritos/comentarios/snapshots y duplicado", async () => {
+    const id = await as(ALICE, async (q) => {
+      const { rows } = await q<{ id: string }>(
+        "select public.create_document('Propuesta Operativa', 'document', null) as id",
+      );
+      return rows[0].id;
+    });
+
+    // Área / carpeta
+    await as(ALICE, (q) => q("select public.set_document_area($1, 'Operaciones')", [id]));
+    const docRow = await as(ALICE, (q) =>
+      q<{ area: string }>("select area from public.documents where id = $1", [id]),
+    );
+    assert.equal(docRow.rows[0].area, "Operaciones");
+
+    // Un extraño no puede cambiar el área ni marcar favorito
+    await assert.rejects(() =>
+      as(CAROL, (q) => q("select public.set_document_area($1, 'Hack')", [id])),
+    );
+    await assert.rejects(() =>
+      as(CAROL, (q) =>
+        q("insert into public.document_favorites (user_id, document_id) values ($1, $2)", [CAROL, id]),
+      ),
+    );
+
+    // Favorito propio
+    await as(ALICE, (q) =>
+      q("insert into public.document_favorites (user_id, document_id) values ($1, $2)", [ALICE, id]),
+    );
+
+    // Persistencia incremental: service_role añade y compacta; authenticated no accede
+    await assert.rejects(() =>
+      as(ALICE, (q) => q("select * from public.document_updates where document_id = $1", [id])),
+    );
+    const updRes = await db.query<{ id: string }>(
+      "select public.append_document_update($1, '\\x0102'::bytea) as id",
+      [id],
+    );
+    const maxId = Number(updRes.rows[0].id);
+    assert.ok(maxId > 0);
+    await db.query(
+      "select public.compact_document_snapshot($1, '\\x0a0b'::bytea, 'Propuesta v1', 'Resumen v1', $2)",
+      [id, maxId],
+    );
+    const leftUpdates = await db.query(
+      "select count(*)::int as c from public.document_updates where document_id = $1",
+      [id],
+    );
+    assert.equal((leftUpdates.rows[0] as { c: number }).c, 0);
+
+    // Snapshot manual + restauración
+    const snapRes = await as(ALICE, (q) =>
+      q<{ id: string }>(
+        "select public.create_document_snapshot($1, 'Versión inicial', 'manual') as id",
+        [id],
+      ),
+    );
+    const snapId = snapRes.rows[0].id;
+    const restored = await as(ALICE, (q) =>
+      q<{ ok: boolean }>("select public.restore_document_snapshot($1, $2) as ok", [id, snapId]),
+    );
+    assert.equal(restored.rows[0].ok, true);
+
+    // Comentarios visibles solo para miembros
+    await as(ALICE, (q) =>
+      q(
+        "insert into public.document_comments (document_id, author_id, body) values ($1, $2, 'Revisar cifras')",
+        [id, ALICE],
+      ),
+    );
+    const carolComments = await as(CAROL, (q) =>
+      q("select id from public.document_comments where document_id = $1", [id]),
+    );
+    assert.equal(carolComments.rows.length, 0);
+
+    // Duplicado y plantilla personalizada compartida
+    const dupRes = await as(ALICE, (q) =>
+      q<{ id: string }>("select public.duplicate_document($1, 'Propuesta Copia') as id", [id]),
+    );
+    assert.ok(dupRes.rows[0].id);
+
+    const tplRes = await as(ALICE, (q) =>
+      q<{ id: string }>(
+        "select public.save_as_template($1, 'Plantilla Operativa', 'Base del área', true) as id",
+        [id],
+      ),
+    );
+    const fromTpl = await as(BOB, (q) =>
+      q<{ id: string }>(
+        "select public.create_document_from_template($1, 'Desde plantilla', 'Finanzas') as id",
+        [tplRes.rows[0].id],
+      ),
+    );
+    assert.ok(fromTpl.rows[0].id);
+  });
+});
