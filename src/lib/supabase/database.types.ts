@@ -40,6 +40,7 @@ export type Database = {
           link_access: Database["public"]["Enums"]["link_access"];
           kind: Database["public"]["Enums"]["document_kind"];
           template_id: string | null;
+          area: string;
           created_at: string;
           updated_at: string;
         };
@@ -51,11 +52,13 @@ export type Database = {
           link_access?: Database["public"]["Enums"]["link_access"];
           kind?: Database["public"]["Enums"]["document_kind"];
           template_id?: string | null;
+          area?: string;
           created_at?: string;
           updated_at?: string;
         };
         Update: {
           link_access?: Database["public"]["Enums"]["link_access"];
+          area?: string;
         };
         Relationships: [
           {
@@ -161,6 +164,179 @@ export type Database = {
           },
         ];
       };
+      document_favorites: {
+        Row: {
+          user_id: string;
+          document_id: string;
+          created_at: string;
+        };
+        Insert: {
+          user_id: string;
+          document_id: string;
+          created_at?: string;
+        };
+        Update: {
+          created_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "document_favorites_document_id_fkey";
+            columns: ["document_id"];
+            isOneToOne: false;
+            referencedRelation: "documents";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      document_updates: {
+        Row: {
+          id: number;
+          document_id: string;
+          update_data: string;
+          created_at: string;
+        };
+        Insert: {
+          id?: number;
+          document_id: string;
+          update_data: string;
+          created_at?: string;
+        };
+        Update: {
+          update_data?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "document_updates_document_id_fkey";
+            columns: ["document_id"];
+            isOneToOne: false;
+            referencedRelation: "documents";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      document_snapshots: {
+        Row: {
+          id: string;
+          document_id: string;
+          label: string;
+          title: string;
+          preview: string;
+          state: string;
+          created_by: string | null;
+          kind: string;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          document_id: string;
+          label?: string;
+          title?: string;
+          preview?: string;
+          state: string;
+          created_by?: string | null;
+          kind?: string;
+          created_at?: string;
+        };
+        Update: {
+          label?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "document_snapshots_document_id_fkey";
+            columns: ["document_id"];
+            isOneToOne: false;
+            referencedRelation: "documents";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "document_snapshots_created_by_fkey";
+            columns: ["created_by"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      document_comments: {
+        Row: {
+          id: string;
+          document_id: string;
+          parent_id: string | null;
+          author_id: string;
+          target_ref: string;
+          body: string;
+          mentions: string[];
+          resolved: boolean;
+          resolved_by: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          document_id: string;
+          parent_id?: string | null;
+          author_id: string;
+          target_ref?: string;
+          body: string;
+          mentions?: string[];
+          resolved?: boolean;
+          resolved_by?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          body?: string;
+          resolved?: boolean;
+          resolved_by?: string | null;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "document_comments_document_id_fkey";
+            columns: ["document_id"];
+            isOneToOne: false;
+            referencedRelation: "documents";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "document_comments_author_id_fkey";
+            columns: ["author_id"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      workspace_templates: {
+        Row: {
+          id: string;
+          owner_id: string;
+          name: string;
+          subtitle: string;
+          kind: Database["public"]["Enums"]["document_kind"];
+          area: string;
+          state: string;
+          is_shared: boolean;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          owner_id: string;
+          name: string;
+          subtitle?: string;
+          kind?: Database["public"]["Enums"]["document_kind"];
+          area?: string;
+          state: string;
+          is_shared?: boolean;
+          created_at?: string;
+        };
+        Update: {
+          name?: string;
+          subtitle?: string;
+          is_shared?: boolean;
+        };
+        Relationships: [];
+      };
     };
     Views: { [_ in never]: never };
     Functions: {
@@ -208,6 +384,69 @@ export type Database = {
           p_preview: string;
         };
         Returns: boolean;
+      };
+      append_document_update: {
+        Args: {
+          p_document_id: string;
+          p_update: string;
+        };
+        Returns: number | null;
+      };
+      compact_document_snapshot: {
+        Args: {
+          p_document_id: string;
+          p_state: string;
+          p_title: string;
+          p_preview: string;
+          p_max_update_id?: number | null;
+        };
+        Returns: boolean;
+      };
+      set_document_area: {
+        Args: {
+          p_document_id: string;
+          p_area: string;
+        };
+        Returns: undefined;
+      };
+      create_document_snapshot: {
+        Args: {
+          p_document_id: string;
+          p_label?: string;
+          p_kind?: string;
+        };
+        Returns: string;
+      };
+      restore_document_snapshot: {
+        Args: {
+          p_document_id: string;
+          p_snapshot_id: string;
+        };
+        Returns: boolean;
+      };
+      duplicate_document: {
+        Args: {
+          p_document_id: string;
+          p_title?: string;
+        };
+        Returns: string;
+      };
+      save_as_template: {
+        Args: {
+          p_document_id: string;
+          p_name: string;
+          p_subtitle?: string;
+          p_shared?: boolean;
+        };
+        Returns: string;
+      };
+      create_document_from_template: {
+        Args: {
+          p_template_id: string;
+          p_title?: string;
+          p_area?: string;
+        };
+        Returns: string;
       };
       document_role_for: {
         Args: { p_document_id: string };

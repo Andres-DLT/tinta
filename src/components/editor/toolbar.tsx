@@ -12,6 +12,7 @@ import {
   Heading2,
   Heading3,
   Highlighter,
+  ImagePlus,
   Italic,
   Link2,
   Link2Off,
@@ -23,6 +24,8 @@ import {
   Quote,
   Redo2,
   Strikethrough,
+  Table2,
+  Trash2,
   Underline,
   Undo2,
   X,
@@ -71,6 +74,10 @@ export function Toolbar({ editor }: { editor: Editor }) {
   const [linkOpen, setLinkOpen] = useState(false);
   const [linkDraft, setLinkDraft] = useState("");
   const [linkError, setLinkError] = useState<string | null>(null);
+  const [imageOpen, setImageOpen] = useState(false);
+  const [imageDraft, setImageDraft] = useState("");
+  const [imageAlt, setImageAlt] = useState("");
+  const [imageError, setImageError] = useState<string | null>(null);
 
   const s = useEditorState({
     editor,
@@ -92,6 +99,7 @@ export function Toolbar({ editor }: { editor: Editor }) {
       taskList: e.isActive("taskList"),
       blockquote: e.isActive("blockquote"),
       codeBlock: e.isActive("codeBlock"),
+      inTable: e.isActive("table"),
       canUndo: e.can().undo(),
       canRedo: e.can().redo(),
     }),
@@ -123,6 +131,20 @@ export function Toolbar({ editor }: { editor: Editor }) {
     chain().extendMarkRange("link").unsetLink().run();
     setLinkOpen(false);
     setLinkError(null);
+  };
+
+  const applyImage = (e: React.FormEvent) => {
+    e.preventDefault();
+    const safe = sanitizeLinkUrl(imageDraft);
+    if (!safe || (!safe.startsWith("https://") && !safe.startsWith("http://") && !safe.startsWith("/"))) {
+      setImageError("Usa una URL de imagen válida (https://…).");
+      return;
+    }
+    chain().setImage({ src: safe, alt: imageAlt.trim() || "Imagen" }).run();
+    setImageOpen(false);
+    setImageDraft("");
+    setImageAlt("");
+    setImageError(null);
   };
 
   return (
@@ -239,6 +261,24 @@ export function Toolbar({ editor }: { editor: Editor }) {
         />
         <Divider />
         <ToolbarButton
+          icon={Table2}
+          label="Insertar tabla"
+          active={s.inTable}
+          onClick={() =>
+            chain().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()
+          }
+        />
+        <ToolbarButton
+          icon={ImagePlus}
+          label="Insertar imagen"
+          active={imageOpen}
+          onClick={() => {
+            setLinkOpen(false);
+            setImageError(null);
+            setImageOpen((v) => !v);
+          }}
+        />
+        <ToolbarButton
           icon={Quote}
           label="Cita"
           active={s.blockquote}
@@ -256,6 +296,86 @@ export function Toolbar({ editor }: { editor: Editor }) {
           onClick={() => chain().setHorizontalRule().run()}
         />
       </div>
+
+      {s.inTable && (
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-1.5 border-t border-line bg-surface-2/60 px-4 py-1.5 text-[11px]">
+          <span className="font-semibold text-muted">Tabla:</span>
+          <button
+            type="button"
+            onClick={() => chain().addRowAfter().run()}
+            className="rounded border border-line bg-surface px-2 py-0.5 hover:border-brand cursor-pointer"
+          >
+            + Fila
+          </button>
+          <button
+            type="button"
+            onClick={() => chain().deleteRow().run()}
+            className="rounded border border-line bg-surface px-2 py-0.5 hover:border-danger hover:text-danger cursor-pointer"
+          >
+            − Fila
+          </button>
+          <button
+            type="button"
+            onClick={() => chain().addColumnAfter().run()}
+            className="rounded border border-line bg-surface px-2 py-0.5 hover:border-brand cursor-pointer"
+          >
+            + Columna
+          </button>
+          <button
+            type="button"
+            onClick={() => chain().deleteColumn().run()}
+            className="rounded border border-line bg-surface px-2 py-0.5 hover:border-danger hover:text-danger cursor-pointer"
+          >
+            − Columna
+          </button>
+          <button
+            type="button"
+            onClick={() => chain().deleteTable().run()}
+            className="inline-flex items-center gap-1 rounded border border-danger/25 bg-danger/10 px-2 py-0.5 text-danger cursor-pointer"
+          >
+            <Trash2 className="size-3" aria-hidden /> Eliminar tabla
+          </button>
+        </div>
+      )}
+
+      {imageOpen && (
+        <form
+          onSubmit={applyImage}
+          className="mx-auto flex max-w-6xl flex-wrap items-center gap-2 border-t border-line bg-surface-elevated px-4 py-2 text-xs"
+        >
+          <span className="font-medium text-muted">Imagen:</span>
+          <input
+            type="text"
+            autoFocus
+            value={imageDraft}
+            onChange={(e) => setImageDraft(e.target.value)}
+            placeholder="https://… (URL directa de imagen)"
+            className="min-w-48 flex-1 rounded-md border border-line bg-surface px-2.5 py-1 text-xs focus:border-brand focus:outline-none"
+          />
+          <input
+            type="text"
+            value={imageAlt}
+            onChange={(e) => setImageAlt(e.target.value)}
+            placeholder="Descripción (opcional)"
+            className="w-40 rounded-md border border-line bg-surface px-2.5 py-1 text-xs focus:border-brand focus:outline-none"
+          />
+          <button
+            type="submit"
+            className="inline-flex items-center gap-1 rounded-md bg-brand px-2.5 py-1 font-medium text-brand-fg cursor-pointer"
+          >
+            <Check className="size-3.5" aria-hidden /> Insertar
+          </button>
+          <button
+            type="button"
+            onClick={() => setImageOpen(false)}
+            aria-label="Cerrar editor de imagen"
+            className="grid size-6 place-items-center rounded text-muted hover:bg-surface-2 cursor-pointer"
+          >
+            <X className="size-3.5" aria-hidden />
+          </button>
+          {imageError && <p className="w-full text-danger">{imageError}</p>}
+        </form>
+      )}
 
       {linkOpen && (
         <form

@@ -9,9 +9,14 @@ import { CharacterCount, Placeholder } from "@tiptap/extensions";
 import { TaskItem, TaskList } from "@tiptap/extension-list";
 import Collaboration from "@tiptap/extension-collaboration";
 import CollaborationCaret from "@tiptap/extension-collaboration-caret";
+import { Image } from "@tiptap/extension-image";
+import { TableKit } from "@tiptap/extension-table";
 import { Selection } from "@tiptap/pm/state";
 import type * as Y from "yjs";
 import type { Awareness } from "y-protocols/awareness";
+import { CommentsDrawer } from "@/components/workspace/comments-drawer";
+import { HistoryDrawer } from "@/components/workspace/history-drawer";
+import { FileActionsMenu } from "@/components/workspace/save-template-dialog";
 import {
   ArrowLeft,
   Bold,
@@ -139,6 +144,8 @@ export function DocumentWorkspace({
         }),
         TaskList,
         TaskItem.configure({ nested: true }),
+        TableKit.configure({ table: { resizable: true } }),
+        Image.configure({ allowBase64: false }),
         Collaboration.configure({ document: doc, field: CONTENT_FIELD }),
         CollaborationCaret.configure({
           provider: provider as never,
@@ -263,6 +270,10 @@ export function DocumentWorkspace({
               <Printer className="size-4" aria-hidden />
               <span className="sr-only">Imprimir o guardar PDF</span>
             </button>
+
+            <CommentsDrawer documentId={documentId} role={role} self={user} isDemo={isDemo} />
+            <HistoryDrawer documentId={documentId} role={role} isDemo={isDemo} />
+            <FileActionsMenu documentId={documentId} isDemo={isDemo} />
 
             <ConnectionBadge status={status} synced={synced} />
             <Presence awareness={awareness} self={user} />

@@ -49,9 +49,14 @@ const server = createCollabServer({
   logger: consoleLogger,
 });
 
-const unsubscribeRoles = subscribeRoleChanges((documentId) => {
-  void server.revalidateRoom(documentId);
-});
+const unsubscribeRoles = subscribeRoleChanges(
+  (documentId) => {
+    void server.revalidateRoom(documentId);
+  },
+  (documentId) => {
+    server.reloadRoom(documentId);
+  },
+);
 
 server
   .listen(port, host)
