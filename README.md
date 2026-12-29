@@ -1,5 +1,7 @@
 # Tinta — notas colaborativas en tiempo real
 
+[Panel del portafolio](https://andres-dlt.github.io/?lang=es) · [Ver ficha de tinta](https://andres-dlt.github.io/?lang=es&q=tinta)
+
 ¿Qué ocurre si dos personas editan el mismo párrafo mientras una tercera solo puede leerlo? Tinta es un editor de texto enriquecido que reúne tres problemas distintos en un solo documento. **Yjs** combina las ediciones, el **servidor WebSocket** decide quién puede escribir y **PostgreSQL** conserva el último estado guardado.
 
 [Abrir Tinta](https://tinta-docs.vercel.app) · [Arquitectura](#arquitectura) · [Puesta en marcha](#puesta-en-marcha) · [Pruebas](tests/)
@@ -11,6 +13,10 @@
 | Vista de un lector (solo lectura, con el cursor de otra persona) | Compartir |
 |---|---|
 | ![Lector](docs/screenshots/lector.png) | ![Compartir](docs/screenshots/compartir.png) |
+
+## Guía del código
+
+Para investigar una edición simultánea, revisa la conexión en [`server/collab-server.ts`](server/collab-server.ts), la sala en [`server/room.ts`](server/room.ts) y la persistencia en [`server/supabase-backend.ts`](server/supabase-backend.ts). Comprueba con dos sesiones que el permiso de lectura impide escribir.
 
 ## Dos sesiones y un documento
 
