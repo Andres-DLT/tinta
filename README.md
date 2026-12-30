@@ -18,6 +18,10 @@ Escribe una frase y activa el colega simulado. Yjs combina cambios concurrentes 
 |---|---|
 | ![Lector](docs/screenshots/lector.png) | ![Compartir](docs/screenshots/compartir.png) |
 
+## Despliegue automático en Render
+
+Cada envío a `main` activa el despliegue del servidor de colaboración en Render. La [verificación](.github/workflows/verify-render.yml) consulta la [ruta de salud](https://tinta-collab.onrender.com/health) y compara `X-Deploy-Commit` con el identificador completo de GitHub. La web se publica por separado en Vercel. Cuando cambie el esquema de Supabase, aplica primero las migraciones compatibles y prueba después la edición entre dos sesiones.
+
 ## Guía del código
 
 Para investigar una edición simultánea, revisa la conexión en [`server/collab-server.ts`](server/collab-server.ts), la sala en [`server/room.ts`](server/room.ts) y la persistencia en [`server/supabase-backend.ts`](server/supabase-backend.ts). Comprueba con dos sesiones que el permiso de lectura impide escribir.
