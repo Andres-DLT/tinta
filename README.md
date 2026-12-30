@@ -2,6 +2,8 @@
 
 [Panel del portafolio](https://andres-dlt.github.io/?lang=es) · [Ver ficha de tinta](https://andres-dlt.github.io/?lang=es&q=tinta)
 
+[Código](#guía-del-código) · [Inicio local](#puesta-en-marcha) · [Scripts](#scripts) · [Limitaciones y siguientes pasos](#limitaciones-y-siguientes-pasos)
+
 ¿Qué ocurre si dos personas editan el mismo párrafo mientras una tercera solo puede leerlo? Tinta es un editor de texto enriquecido que reúne tres problemas distintos en un solo documento. **Yjs** combina las ediciones, el **servidor WebSocket** decide quién puede escribir y **PostgreSQL** conserva el último estado guardado.
 
 [Abrir Tinta](https://tinta-docs.vercel.app) · [Arquitectura](#arquitectura) · [Puesta en marcha](#puesta-en-marcha) · [Pruebas](tests/)
@@ -17,6 +19,10 @@
 ## Guía del código
 
 Para investigar una edición simultánea, revisa la conexión en [`server/collab-server.ts`](server/collab-server.ts), la sala en [`server/room.ts`](server/room.ts) y la persistencia en [`server/supabase-backend.ts`](server/supabase-backend.ts). Comprueba con dos sesiones que el permiso de lectura impide escribir.
+
+### Comprobación práctica
+
+Si el documento abre pero no se sincroniza, revisa por separado la web en el puerto 3000 y la conexión WebSocket en el 1234. Prueba con dos editores y luego cambia una sesión a lectura. Recarga para verificar que la última edición autorizada se guardó.
 
 ## Dos sesiones y un documento
 
@@ -90,7 +96,7 @@ Las altas pasan por funciones RPC que validan: `create_document`, `open_document
 
 ## Puesta en marcha
 
-Requisitos: **Node.js 20.12 o superior** y un proyecto de [Supabase](https://supabase.com) (el plan gratuito sirve).
+Requisitos: **Node.js 22.x** y un proyecto de [Supabase](https://supabase.com) (el plan gratuito sirve).
 
 ### 1. Base de datos
 
