@@ -1,6 +1,6 @@
 # Tinta — notas colaborativas en tiempo real
 
-**[Entrar a la sala sin registro](https://tinta-docs.vercel.app/demo)** · [Ficha en el portafolio](https://andres-dlt.github.io/?lang=es&q=tinta)
+**[Entrar a la sala sin registro](https://tinta-docs.vercel.app/demo)** · [Ficha en el portafolio](https://andres-dlt.github.io/?lang=es&q=tinta) · [English guide](README.en.md)
 
 Escribe una frase y activa el colega simulado. Yjs combina cambios concurrentes sobre una misma estructura de datos, de modo que una edición no reemplaza todo el documento de la otra persona. La sala permite observarlo sin invitar a nadie.
 
