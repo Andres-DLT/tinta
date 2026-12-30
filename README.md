@@ -1,6 +1,8 @@
 # Tinta — notas colaborativas en tiempo real
 
-[Panel del portafolio](https://andres-dlt.github.io/?lang=es) · [Ver ficha de tinta](https://andres-dlt.github.io/?lang=es&q=tinta)
+**[Entrar a la sala sin registro](https://tinta-docs.vercel.app/demo)** · [Ficha en el portafolio](https://andres-dlt.github.io/?lang=es&q=tinta)
+
+Escribe una frase y activa el colega simulado. Yjs combina cambios concurrentes sobre una misma estructura de datos, de modo que una edición no reemplaza todo el documento de la otra persona. La sala permite observarlo sin invitar a nadie.
 
 [Código](#guía-del-código) · [Inicio local](#puesta-en-marcha) · [Scripts](#scripts) · [Limitaciones y siguientes pasos](#limitaciones-y-siguientes-pasos)
 
