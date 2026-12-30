@@ -79,6 +79,8 @@ export function createCollabServer(options: CollabServerOptions) {
     if ((req.method === "GET" || req.method === "HEAD") && req.url === "/health") {
       // CORS abierto: la web lo llama para "despertar" el servidor en hostings
       // gratuitos que se duermen. No expone datos sensibles.
+      const revision = process.env.RENDER_GIT_COMMIT;
+      if (revision && /^[a-f0-9]{40}$/i.test(revision)) res.setHeader("X-Deploy-Commit", revision);
       res.writeHead(200, {
         "content-type": "application/json",
         "access-control-allow-origin": "*",
