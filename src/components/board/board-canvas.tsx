@@ -720,6 +720,7 @@ export function BoardCanvas({
                         <div className="flex items-center gap-1.5">
                           {editable ? (
                             <select
+                              aria-label="Estado de la decisión"
                               value={decision.status}
                               onChange={(e) =>
                                 updateBoardDecision(doc, decision.id, {
